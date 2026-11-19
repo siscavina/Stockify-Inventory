@@ -1,5 +1,12 @@
 
-export default function Sidebar({ activePage }) {
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+export default function Sidebar() {
+  const pathname = usePathname();
+
   const menus = [
     { name: "Dashboard", icon: "▦", href: "/" },
     { name: "Data Barang", icon: "📦", href: "/products" },
@@ -21,18 +28,18 @@ export default function Sidebar({ activePage }) {
 
       <nav className="navigation">
         {menus.map((menu) => (
-          <a
+          <Link
             key={menu.href}
             href={menu.href}
             className={
-              activePage === menu.href
+              pathname === menu.href
                 ? "nav-link active"
                 : "nav-link"
             }
           >
             <span>{menu.icon}</span>
             {menu.name}
-          </a>
+          </Link>
         ))}
       </nav>
 
