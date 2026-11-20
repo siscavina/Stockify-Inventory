@@ -1,0 +1,49 @@
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// DATA BARANG
+model Product {
+  id               Int               @id @default(autoincrement())
+  code             String            @unique
+  name             String
+  category         String
+  stock            Int               @default(0)
+  unit             String            @default("Pcs")
+  price            Int
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  transactionItems TransactionItem[]
+}
+
+// DATA TRANSAKSI
+model Transaction {
+  id        Int               @id @default(autoincrement())
+  code      String            @unique
+  type      String
+  note      String?
+  createdAt DateTime          @default(now())
+
+  items     TransactionItem[]
+
+  @@index([type])
+  @@index([createdAt])
+}
+
+// DETAIL BARANG DALAM TRANSAKSI
+model TransactionItem {
+  id            Int         @id @default(autoincrement())
+  transactionId Int
+  productId     Int
+  quantity      Int
+  price         Int
+
+  transaction   Transaction @relation(fields: [transactionId], references: [id])
+  product       Product     @relation(fields: [productId], references: [id])
+}

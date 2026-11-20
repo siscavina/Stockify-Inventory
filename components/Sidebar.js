@@ -10,8 +10,6 @@ export default function Sidebar() {
   const menus = [
     { name: "Dashboard", icon: "▦", href: "/" },
     { name: "Data Barang", icon: "📦", href: "/products" },
-    { name: "Supplier", icon: "🏭", href: "/suppliers" },
-    { name: "Customer", icon: "👥", href: "/customers" },
     { name: "Barang Masuk", icon: "📥", href: "/incoming" },
     { name: "Barang Keluar", icon: "📤", href: "/outgoing" },
     { name: "Riwayat Transaksi", icon: "📋", href: "/transactions" },
