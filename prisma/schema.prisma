@@ -19,7 +19,9 @@ model Product {
   price            Int
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
+
   transactionItems TransactionItem[]
+  orderItems       OrderItem[]
 }
 
 // DATA TRANSAKSI
@@ -46,4 +48,65 @@ model TransactionItem {
 
   transaction   Transaction @relation(fields: [transactionId], references: [id])
   product       Product     @relation(fields: [productId], references: [id])
+}
+
+// DATA CUSTOMER
+model Customer {
+  id            Int      @id @default(autoincrement())
+  code          String   @unique
+  companyName   String
+  contactPerson String?
+  phone         String?
+  email         String?
+  address       String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  orders        Order[]
+}
+
+// DATA PESANAN
+model Order {
+  id              Int         @id @default(autoincrement())
+  orderCode       String      @unique
+  poNumber        String
+  poDate          DateTime?
+  poFileName      String?
+  poFilePath      String?
+
+  vendorName      String?
+  receiptSchedule DateTime?
+  termsOfPayment  String?
+  deliveryTerms   String?
+  purchaser       String?
+  shipTo          String?
+  invoiceTo       String?
+
+  status          String      @default("PO_DITERIMA")
+  customerId      Int
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  customer        Customer    @relation(fields: [customerId], references: [id])
+  items           OrderItem[]
+
+  @@index([customerId])
+  @@index([status])
+}
+
+// DETAIL BARANG DALAM PESANAN
+model OrderItem {
+  id            Int      @id @default(autoincrement())
+  orderId       Int
+  productId     Int
+  quantity      Int
+  price         Int
+
+  prNumber      String?
+  poDescription String?
+  unit          String?
+  discount      Int      @default(0)
+
+  order         Order    @relation(fields: [orderId], references: [id])
+  product       Product  @relation(fields: [productId], references: [id])
 }
