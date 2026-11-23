@@ -226,10 +226,12 @@ export default function Home() {
 
       <section className="content-card">
         <h2>Perhatikan Stok!</h2>
-        <p className="table-description">
+        <p
+          className="table-description"
+          style={{ marginTop: "10px", marginBottom: "25px" }}
+        >
           Barang yang memiliki stok 10 atau kurang.
         </p>
-
         {loading ? (
           <p>Memuat data stok...</p>
         ) : lowStockProducts.length === 0 ? (

@@ -232,6 +232,7 @@ export default function OrdersPage() {
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [showSuccessPopup, setShowSuccessPopup] = useState(false);
 
   const [extractedText, setExtractedText] = useState("");
   const [previewPO, setPreviewPO] = useState(null);
@@ -289,6 +290,39 @@ export default function OrdersPage() {
       setLoading(false);
     }
   }
+            // ==============================
+      // MENGUBAH STATUS PESANAN
+      // ==============================
+      
+        async function updateOrderStatus(orderId, newStatus) {
+          try {
+            const response = await fetch(`/api/orders/${orderId}`, {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                status: newStatus,
+              }),
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+              setError(data.message || "Gagal mengubah status pesanan.");
+              return;
+            }
+
+            await fetchData();
+            setSelectedOrder(data.order);
+
+            setSuccess(data.message || "Status pesanan berhasil diperbarui.");
+            setShowSuccessPopup(true);
+          } catch (error) {
+            console.error("Gagal mengubah status:", error);
+            setError("Terjadi kesalahan saat mengubah status.");
+          }
+        }
 
   useEffect(() => {
     fetchData();
@@ -1713,14 +1747,27 @@ export default function OrdersPage() {
                   {selectedOrder.customer.companyName}
                 </strong>
               </div>
-
+           
               <div>
                 <p style={{ color: "#64748b" }}>
                   Status
                 </p>
+
                 <span className="status available">
                   {getStatusLabel(selectedOrder.status)}
                 </span>
+
+                {selectedOrder.status === "PO_DITERIMA" && (
+                  <button
+                    className="edit-button"
+                    style={{ marginTop: "10px" }}
+                    onClick={() =>
+                      updateOrderStatus(selectedOrder.id, "DIPROSES")
+                    }
+                  >
+                    Mulai Proses
+                  </button>
+                )}
               </div>
 
               <div>
@@ -1884,6 +1931,97 @@ export default function OrdersPage() {
               </strong>
             </div>
 
+                {/* RIWAYAT PENGIRIMAN */}
+                <div style={{ marginTop: "30px" }}>
+                  <h3 style={{ marginBottom: "12px" }}>
+                    Riwayat Pengiriman
+                  </h3>
+
+                  <p className="table-description">
+                    Daftar transaksi pengiriman barang berdasarkan PO ini.
+                  </p>
+
+                  {!selectedOrder.transactions ||
+                  selectedOrder.transactions.length === 0 ? (
+                    <div
+                      style={{
+                        padding: "20px",
+                        background: "#f8fafc",
+                        borderRadius: "8px",
+                        textAlign: "center",
+                        color: "#64748b",
+                      }}
+                    >
+                      Belum ada pengiriman untuk pesanan ini.
+                    </div>
+                  ) : (
+                    selectedOrder.transactions.map((transaction) => (
+                      <div
+                        key={transaction.id}
+                        style={{
+                          border: "1px solid #e2e8f0",
+                          borderRadius: "8px",
+                          padding: "16px",
+                          marginTop: "12px",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            flexWrap: "wrap",
+                            gap: "10px",
+                            marginBottom: "12px",
+                          }}
+                        >
+                          <strong>{transaction.code}</strong>
+
+                          <span style={{ color: "#64748b", fontSize: "13px" }}>
+                            {formatDate(transaction.createdAt)}
+                          </span>
+                        </div>
+
+                        <div className="table-wrapper">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Nama Barang</th>
+                                <th>Jumlah Dikirim</th>
+                              </tr>
+                            </thead>
+
+                            <tbody>
+                              {transaction.items.map((item) => (
+                                <tr key={item.id}>
+                                  <td>{item.product.name}</td>
+
+                                  <td>
+                                    {item.quantity}{" "}
+                                    {item.orderItem?.unit ||
+                                      item.product.unit}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {transaction.note && (
+                          <p
+                            style={{
+                              marginTop: "12px",
+                              fontSize: "13px",
+                              color: "#64748b",
+                            }}
+                          >
+                            Catatan: {transaction.note}
+                          </p>
+                        )}
+                      </div>
+                    ))
+                  )}
+                </div>
+
             {selectedOrder.poFileName && (
                 <div
                     style={{
@@ -1925,6 +2063,90 @@ export default function OrdersPage() {
           </div>
         </div>
       )}
+
+      {/* POPUP BERHASIL */}
+        {showSuccessPopup && (
+          <div
+            style={{
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "rgba(15, 23, 42, 0.55)",
+              display: "flex",
+              justifyContent: "center",
+              alignItems: "center",
+              zIndex: 99999,
+              padding: "20px",
+            }}
+          >
+            <div
+              style={{
+                width: "100%",
+                maxWidth: "380px",
+                backgroundColor: "#ffffff",
+                borderRadius: "16px",
+                padding: "30px",
+                textAlign: "center",
+                boxShadow: "0 20px 60px rgba(0, 0, 0, 0.2)",
+                animation: "popupFadeIn 0.2s ease",
+              }}
+            >
+              <div
+                style={{
+                  width: "65px",
+                  height: "65px",
+                  backgroundColor: "#dcfce7",
+                  borderRadius: "50%",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  margin: "0 auto 18px",
+                  fontSize: "30px",
+                }}
+              >
+                ✓
+              </div>
+
+              <h3
+                style={{
+                  fontSize: "20px",
+                  fontWeight: "700",
+                  color: "#0f172a",
+                  marginBottom: "10px",
+                }}
+              >
+                Berhasil!
+              </h3>
+
+              <p
+                style={{
+                  fontSize: "14px",
+                  color: "#64748b",
+                  lineHeight: "1.6",
+                  marginBottom: "24px",
+                }}
+              >
+                {success}
+              </p>
+
+              <button
+                onClick={() => setShowSuccessPopup(false)}
+                style={{
+                  width: "100%",
+                  padding: "12px",
+                  backgroundColor: "#2563eb",
+                  color: "#ffffff",
+                  border: "none",
+                  borderRadius: "8px",
+                  fontSize: "14px",
+                  fontWeight: "600",
+                  cursor: "pointer",
+                }}
+              >
+                OKE!
+              </button>
+            </div>
+          </div>
+        )}
     </div>
   );
 }

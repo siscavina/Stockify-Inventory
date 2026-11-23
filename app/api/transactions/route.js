@@ -4,14 +4,16 @@ import prisma from "../../../lib/prisma";
 
 export const runtime = "nodejs";
 
-// Mengambil seluruh riwayat transaksi
+// MENGAMBIL SELURUH RIWAYAT TRANSAKSI
 export async function GET() {
   try {
     const transactions = await prisma.transaction.findMany({
       include: {
+        order: true,
         items: {
           include: {
             product: true,
+            orderItem: true,
           },
         },
       },
@@ -31,14 +33,13 @@ export async function GET() {
   }
 }
 
-// Menyimpan transaksi dan memperbarui stok
+// MENYIMPAN TRANSAKSI DAN MEMPERBARUI STOK
 export async function POST(request) {
   try {
     const body = await request.json();
 
-    const { type, items, note } = body;
+    const { type, items, note, orderId } = body;
 
-    // Validasi jenis transaksi
     if (!["MASUK", "KELUAR"].includes(type)) {
       return NextResponse.json(
         { message: "Jenis transaksi tidak valid." },
@@ -46,10 +47,28 @@ export async function POST(request) {
       );
     }
 
-    // Validasi daftar barang
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
         { message: "Tambahkan minimal satu barang." },
+        { status: 400 }
+      );
+    }
+
+    const isPOTransaction = orderId !== undefined && orderId !== null;
+
+    if (isPOTransaction && type !== "KELUAR") {
+      return NextResponse.json(
+        { message: "PO hanya dapat dihubungkan dengan transaksi barang keluar." },
+        { status: 400 }
+      );
+    }
+
+    if (
+      isPOTransaction &&
+      (!Number.isInteger(Number(orderId)) || Number(orderId) <= 0)
+    ) {
+      return NextResponse.json(
+        { message: "ID pesanan tidak valid." },
         { status: 400 }
       );
     }
@@ -66,9 +85,53 @@ export async function POST(request) {
           { status: 400 }
         );
       }
+
+      if (
+        isPOTransaction &&
+        (!Number.isInteger(Number(item.orderItemId)) ||
+          Number(item.orderItemId) <= 0)
+      ) {
+        return NextResponse.json(
+          { message: "Detail barang PO tidak valid." },
+          { status: 400 }
+        );
+      }
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      let order = null;
+
+      // VALIDASI PO JIKA TRANSAKSI TERHUBUNG DENGAN PO
+      if (isPOTransaction) {
+        order = await tx.order.findUnique({
+          where: {
+            id: Number(orderId),
+          },
+          include: {
+            items: {
+              include: {
+                product: true,
+              },
+            },
+          },
+        });
+
+        if (!order) {
+          throw new Error("Pesanan tidak ditemukan.");
+        }
+
+        if (order.status === "SELESAI") {
+          throw new Error("Pesanan ini sudah selesai.");
+        }
+
+        if (order.status !== "DIPROSES") {
+          throw new Error(
+            "Ubah status pesanan menjadi Diproses sebelum melakukan pengiriman."
+          );
+        }
+      }
+
+      // MENGAMBIL DATA PRODUK
       const productIds = [
         ...new Set(items.map((item) => Number(item.productId))),
       ];
@@ -89,7 +152,7 @@ export async function POST(request) {
         products.map((product) => [product.id, product])
       );
 
-      // Menggabungkan jumlah jika barang yang sama dipilih lebih dari sekali
+      // MENGGABUNGKAN JUMLAH BARANG
       const requestedQuantities = new Map();
 
       for (const item of items) {
@@ -102,7 +165,53 @@ export async function POST(request) {
         );
       }
 
-      // Validasi stok transaksi keluar
+      // VALIDASI JUMLAH PENGIRIMAN BERDASARKAN PO
+      const orderItemQuantities = new Map();
+
+      if (isPOTransaction) {
+        const orderItemMap = new Map(
+          order.items.map((item) => [item.id, item])
+        );
+
+        for (const item of items) {
+          const orderItemId = Number(item.orderItemId);
+          const productId = Number(item.productId);
+          const quantity = Number(item.quantity);
+
+          const orderItem = orderItemMap.get(orderItemId);
+
+          if (!orderItem) {
+            throw new Error(
+              "Barang yang dipilih tidak termasuk dalam PO ini."
+            );
+          }
+
+          if (orderItem.productId !== productId) {
+            throw new Error(
+              "Produk tidak sesuai dengan detail barang PO."
+            );
+          }
+
+          orderItemQuantities.set(
+            orderItemId,
+            (orderItemQuantities.get(orderItemId) || 0) + quantity
+          );
+        }
+
+        for (const [orderItemId, quantity] of orderItemQuantities) {
+          const orderItem = orderItemMap.get(orderItemId);
+          const remainingQuantity =
+            orderItem.quantity - orderItem.shippedQuantity;
+
+          if (quantity > remainingQuantity) {
+            throw new Error(
+              `Jumlah pengiriman ${orderItem.product.name} melebihi sisa pesanan. Sisa: ${remainingQuantity}.`
+            );
+          }
+        }
+      }
+
+      // VALIDASI STOK
       if (type === "KELUAR") {
         for (const [productId, quantity] of requestedQuantities) {
           const product = productMap.get(productId);
@@ -115,7 +224,7 @@ export async function POST(request) {
         }
       }
 
-      // Membuat kode transaksi BM atau BK
+      // MEMBUAT KODE TRANSAKSI
       const prefix = type === "MASUK" ? "BM" : "BK";
 
       const previousTransactions = await tx.transaction.findMany({
@@ -130,22 +239,26 @@ export async function POST(request) {
         },
       });
 
-      const maxNumber = previousTransactions.reduce((max, transaction) => {
-        const number = Number(transaction.code.split("-")[1]);
+      const maxNumber = previousTransactions.reduce(
+        (max, transaction) => {
+          const number = Number(transaction.code.split("-")[1]);
 
-        return Number.isInteger(number)
-          ? Math.max(max, number)
-          : max;
-      }, 0);
+          return Number.isInteger(number)
+            ? Math.max(max, number)
+            : max;
+        },
+        0
+      );
 
       const code = `${prefix}-${String(maxNumber + 1).padStart(3, "0")}`;
 
-      // Menyimpan transaksi dan detail barang
+      // MENYIMPAN TRANSAKSI
       const transaction = await tx.transaction.create({
         data: {
           code,
           type,
           note: note?.trim() || null,
+          orderId: isPOTransaction ? Number(orderId) : null,
           items: {
             create: items.map((item) => {
               const product = productMap.get(Number(item.productId));
@@ -154,17 +267,22 @@ export async function POST(request) {
                 productId: product.id,
                 quantity: Number(item.quantity),
                 price: product.price,
+                orderItemId: isPOTransaction
+                  ? Number(item.orderItemId)
+                  : null,
               };
             }),
           },
         },
       });
 
-      // Memperbarui stok barang
+      // MEMPERBARUI STOK BARANG
       for (const [productId, quantity] of requestedQuantities) {
         if (type === "MASUK") {
           await tx.product.update({
-            where: { id: productId },
+            where: {
+              id: productId,
+            },
             data: {
               stock: {
                 increment: quantity,
@@ -194,15 +312,55 @@ export async function POST(request) {
         }
       }
 
-      // Mengambil transaksi yang sudah tersimpan
+      // MEMPERBARUI JUMLAH BARANG YANG SUDAH TERKIRIM
+      if (isPOTransaction) {
+        for (const [orderItemId, quantity] of orderItemQuantities) {
+          await tx.orderItem.update({
+            where: {
+              id: orderItemId,
+            },
+            data: {
+              shippedQuantity: {
+                increment: quantity,
+              },
+            },
+          });
+        }
+
+        // MEMERIKSA APAKAH SELURUH BARANG SUDAH TERKIRIM
+        const updatedOrderItems = await tx.orderItem.findMany({
+          where: {
+            orderId: Number(orderId),
+          },
+        });
+
+        const allItemsShipped = updatedOrderItems.every(
+          (item) => item.shippedQuantity >= item.quantity
+        );
+
+        if (allItemsShipped) {
+          await tx.order.update({
+            where: {
+              id: Number(orderId),
+            },
+            data: {
+              status: "SELESAI",
+            },
+          });
+        }
+      }
+
+      // MENGAMBIL DATA TRANSAKSI TERBARU
       return tx.transaction.findUnique({
         where: {
           id: transaction.id,
         },
         include: {
+          order: true,
           items: {
             include: {
               product: true,
+              orderItem: true,
             },
           },
         },
@@ -213,9 +371,14 @@ export async function POST(request) {
   } catch (error) {
     console.error("Gagal menyimpan transaksi:", error);
 
+    const message = error.message || "Gagal menyimpan transaksi.";
+
+    const statusCode =
+      message === "Pesanan tidak ditemukan." ? 404 : 400;
+
     return NextResponse.json(
-      { message: error.message || "Gagal menyimpan transaksi." },
-      { status: 500 }
+      { message },
+      { status: statusCode }
     );
   }
 }

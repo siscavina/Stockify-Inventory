@@ -9,10 +9,26 @@ export async function GET() {
   try {
     const orders = await prisma.order.findMany({
       include: {
-        customer: true,
-        items: {
+  customer: true,
+
+  items: {
+    include: {
+      product: true,
+    },
+  },
+
+  // RIWAYAT PENGIRIMAN PO
+  transactions: {
+    orderBy: {
+      createdAt: "desc",
+    },
           include: {
-            product: true,
+            items: {
+              include: {
+                product: true,
+                orderItem: true,
+              },
+            },
           },
         },
       },
